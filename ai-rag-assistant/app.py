@@ -4,10 +4,38 @@ from collections import Counter
 from math import sqrt
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Header
+import json
+import secrets
+from contextlib import asynccontextmanager
+import storage
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="RAG Assistant Demo")
+@asynccontextmanager
+async def lifespan(app):
+    if os.getenv("DATABASE_URL"):
+        if not os.getenv("TENANT_KEYS"):
+            raise RuntimeError("TENANT_KEYS required with database")
+        storage.initialize()
+    yield
+
+app = FastAPI(title="RAG Assistant Demo", lifespan=lifespan)
+memory_scopes = {}
+
+def tenant(authorization: str = Header(default="")):
+    keys = json.loads(os.getenv("TENANT_KEYS", "{}"))
+    if not keys and not os.getenv("DATABASE_URL"):
+        return "local"
+    for name, key in keys.items():
+        if key and secrets.compare_digest(authorization.encode(), ("Bearer " + key).encode()):
+            return name
+    raise HTTPException(401, "Invalid credentials")
+
+def scoped_documents(scope):
+    if os.getenv("DATABASE_URL"):
+        return storage.get_all(scope)
+    return documents if scope == "local" else memory_scopes.setdefault(scope, {})
+
 documents: dict[str, str] = {}
 
 class Document(BaseModel):
@@ -20,10 +48,10 @@ class Question(BaseModel):
 def tokens(text: str):
     return Counter(re.findall(r"\w+", text.lower()))
 
-def retrieve(question: str):
+def retrieve(question: str, scope: str):
     q = tokens(question)
     hits = []
-    for doc_id, text in documents.items():
+    for doc_id, text in scoped_documents(scope).items():
         for start in range(0, len(text), 900):
             chunk = text[start:start + 1100]
             t = tokens(chunk)
@@ -37,21 +65,26 @@ def health():
     return {"status": "ok"}
 
 @app.post("/documents", status_code=201)
-def upload(doc: Document):
-    if doc.id not in documents and len(documents) >= 100:
+def upload(doc: Document, scope: str = Depends(tenant)):
+    current = scoped_documents(scope)
+    if doc.id not in current and len(current) >= 100:
         raise HTTPException(409, "Document limit reached")
-    documents[doc.id] = doc.text
+    if os.getenv("DATABASE_URL"):
+        storage.put(scope, doc.id, doc.text)
+    else:
+        current[doc.id] = doc.text
     return {"id": doc.id}
 
 @app.delete("/documents/{doc_id}")
-def delete(doc_id: str):
-    if documents.pop(doc_id, None) is None:
+def delete(doc_id: str, scope: str = Depends(tenant)):
+    removed = storage.delete(scope, doc_id) if os.getenv("DATABASE_URL") else scoped_documents(scope).pop(doc_id, None) is not None
+    if not removed:
         raise HTTPException(404, "Document not found")
     return {"deleted": doc_id}
 
 @app.post("/ask")
-async def ask(body: Question):
-    hits = retrieve(body.question)
+async def ask(body: Question, scope: str = Depends(tenant)):
+    hits = retrieve(body.question, scope)
     sources = [{"id": i, "offset": s, "text": t} for _, i, s, t in hits]
     if not sources:
         return {"answer": "Недостаточно информации в документах.", "sources": [], "mode": "retrieval"}
