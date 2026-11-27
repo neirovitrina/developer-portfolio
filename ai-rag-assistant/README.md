@@ -6,7 +6,7 @@ Standalone educational prototype inspired by the private AI consultant project. 
 
 ```mermaid
 flowchart LR
-  A[REST API] --> B[In-memory documents]
+  A[REST API] --> B[Documents: memory or PostgreSQL]
   A --> C[Chunk retrieval]
   B --> C
   C --> D[Optional LLM API]
@@ -14,7 +14,7 @@ flowchart LR
   D --> E
 ```
 
-Lexical cosine similarity over token counts; no vector database or semantic embeddings. Returns up to three evidence chunks with document IDs and character offsets. Without an API key, runs in retrieval-only mode.
+Lexical cosine similarity over token counts; optional PostgreSQL/pgvector semantic mode. Returns up to three evidence chunks with document IDs and character offsets. Without an API key, runs in retrieval-only mode.
 
 ## Run locally
 
@@ -35,7 +35,7 @@ Optional OpenAI-compatible provider: set LLM_API_KEY, LLM_BASE_URL (including AP
 
 ## Limitations
 
-Local single-user demo only: optional static bearer keys and PostgreSQL tenant-scoped storage, but no user accounts, database RLS, semantic embeddings, rate limiting or production security review. Prompt instructions do not guarantee resistance to injection. Sources are retrieved evidence, not verified citations. Do not expose publicly or upload personal data. Tests are included; execution status must be verified separately.
+Local single-user demo only: optional static bearer keys and PostgreSQL tenant-scoped storage, but no user accounts, database RLS, rate limiting or production security review. Prompt instructions do not guarantee resistance to injection. Sources are retrieved evidence, not verified citations. Do not expose publicly or upload personal data. Tests are included; execution status must be verified separately.
 
 ## PostgreSQL mode
 
@@ -50,3 +50,9 @@ TENANT_KEYS='{"alpha":"replace_with_random_key_a","beta":"replace_with_random_ke
 Run `docker compose up --build`. Supply Authorization: Bearer YOUR_WORKSPACE_KEY for document and ask endpoints. Each key maps to a separate workspace. Without DATABASE_URL the application uses memory; without keys it allows local anonymous use. This is application-level isolation, not a production authentication system.
 
 Database integration has not yet been executed in this environment.
+
+## Semantic retrieval
+
+Set EMBEDDING_API_KEY, EMBEDDING_BASE_URL and EMBEDDING_MODEL in .env to enable semantic retrieval with PostgreSQL. The embedding endpoint must be OpenAI-compatible and return 1536-dimensional vectors. Re-upload existing documents when enabling semantic mode or changing models. The demo uses exact cosine distance and a fixed 0.3 similarity cutoff; no ANN index or retrieval evaluation yet. Document text is sent to the embedding provider. Use synthetic data only.
+
+Semantic and database integration tests have not been executed. The application is a portfolio prototype, not production-ready.
