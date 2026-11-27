@@ -5,6 +5,18 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: demo
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: rag
+        ports:
+          - 5432:5432
+        options: --health-cmd 'pg_isready -U demo -d rag' --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://demo:ci-only@localhost:5432/rag
     defaults:
       run:
         working-directory: ai-rag-assistant
