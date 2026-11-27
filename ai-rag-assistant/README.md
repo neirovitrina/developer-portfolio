@@ -35,4 +35,18 @@ Optional OpenAI-compatible provider: set LLM_API_KEY, LLM_BASE_URL (including AP
 
 ## Limitations
 
-Local single-user demo only: no authentication, persistent storage, tenant isolation, semantic embeddings, rate limiting or production security review. Prompt instructions do not guarantee resistance to injection. Sources are retrieved evidence, not verified citations. Do not expose publicly or upload personal data. Tests are included; execution status must be verified separately.
+Local single-user demo only: optional static bearer keys and PostgreSQL tenant-scoped storage, but no user accounts, database RLS, semantic embeddings, rate limiting or production security review. Prompt instructions do not guarantee resistance to injection. Sources are retrieved evidence, not verified citations. Do not expose publicly or upload personal data. Tests are included; execution status must be verified separately.
+
+## PostgreSQL mode
+
+Create a local .env (never commit it) with these variables. Replace all example passwords and keys with random values; use URL-safe database passwords.
+
+```dotenv
+DB_PASSWORD=replace_me
+DATABASE_URL=postgresql://demo:replace_me@db:5432/rag
+TENANT_KEYS='{"alpha":"replace_with_random_key_a","beta":"replace_with_random_key_b"}'
+```
+
+Run `docker compose up --build`. Supply Authorization: Bearer YOUR_WORKSPACE_KEY for document and ask endpoints. Each key maps to a separate workspace. Without DATABASE_URL the application uses memory; without keys it allows local anonymous use. This is application-level isolation, not a production authentication system.
+
+Database integration has not yet been executed in this environment.
