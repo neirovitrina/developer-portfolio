@@ -130,3 +130,10 @@ async def ask(body: Question, scope: str = Depends(tenant)):
     except (httpx.HTTPError, KeyError, ValueError, IndexError, TypeError):
         raise HTTPException(502, "LLM provider unavailable")
     return {"answer": answer, "sources": sources, "mode": "llm"}
+
+from pathlib import Path
+from fastapi.responses import FileResponse
+
+@app.get('/', include_in_schema=False)
+def home():
+    return FileResponse(Path(__file__).with_name('index.html'))
