@@ -24,3 +24,13 @@ def test_retrieval_and_delete():
 
 def test_validation():
     assert client.post("/ask", json={"question": ""}).status_code == 422
+
+def test_tenant_isolation(monkeypatch):
+    monkeypatch.setenv("TENANT_KEYS", '{"alpha":"demo-a","beta":"demo-b"}')
+    a = {"Authorization": "Bearer demo-a"}
+    b = {"Authorization": "Bearer demo-b"}
+    assert client.post("/documents", json={"id":"private","text":"unique secret"}, headers=a).status_code == 201
+    assert client.post("/ask", json={"question":"unique secret"}, headers=b).json()["sources"] == []
+    assert client.delete("/documents/private", headers=b).status_code == 404
+    assert client.post("/ask", json={"question":"unique secret"}, headers=a).json()["sources"][0]["id"] == "private"
+    assert client.post("/ask", json={"question":"unique secret"}).status_code == 401
