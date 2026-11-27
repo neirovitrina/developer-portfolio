@@ -45,10 +45,28 @@ class Document(BaseModel):
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
+def embed(text):
+    try:
+        response = httpx.post(os.environ['EMBEDDING_BASE_URL'].rstrip('/') + '/embeddings',
+            headers={'Authorization': 'Bearer ' + os.environ['EMBEDDING_API_KEY']},
+            json={'model': os.environ['EMBEDDING_MODEL'], 'input': text}, timeout=30)
+        response.raise_for_status()
+        vector = [float(x) for x in response.json()['data'][0]['embedding']]
+        if len(vector) != 1536 or not all(__import__('math').isfinite(x) for x in vector) or not any(vector):
+            raise ValueError('Invalid embedding')
+        return vector
+    except (httpx.HTTPError, KeyError, ValueError, IndexError, TypeError):
+        raise HTTPException(502, 'Embedding provider unavailable or incompatible')
+
+def semantic_enabled():
+    return bool(os.getenv('DATABASE_URL') and os.getenv('EMBEDDING_API_KEY'))
+
 def tokens(text: str):
     return Counter(re.findall(r"\w+", text.lower()))
 
 def retrieve(question: str, scope: str):
+    if semantic_enabled():
+        return [row for row in storage.vector_search(scope, embed(question)) if row[0] > 0.3]
     q = tokens(question)
     hits = []
     for doc_id, text in scoped_documents(scope).items():
@@ -70,7 +88,11 @@ def upload(doc: Document, scope: str = Depends(tenant)):
     if doc.id not in current and len(current) >= 100:
         raise HTTPException(409, "Document limit reached")
     if os.getenv("DATABASE_URL"):
-        storage.put(scope, doc.id, doc.text)
+        if semantic_enabled():
+            chunks = [(i, doc.text[i:i+1100], embed(doc.text[i:i+1100])) for i in range(0,len(doc.text),900)]
+            storage.vector_put(scope, doc.id, doc.text, chunks)
+        else:
+            storage.put(scope, doc.id, doc.text)
     else:
         current[doc.id] = doc.text
     return {"id": doc.id}
@@ -84,7 +106,8 @@ def delete(doc_id: str, scope: str = Depends(tenant)):
 
 @app.post("/ask")
 async def ask(body: Question, scope: str = Depends(tenant)):
-    hits = retrieve(body.question, scope)
+    from starlette.concurrency import run_in_threadpool
+    hits = await run_in_threadpool(retrieve, body.question, scope)
     sources = [{"id": i, "offset": s, "text": t} for _, i, s, t in hits]
     if not sources:
         return {"answer": "Недостаточно информации в документах.", "sources": [], "mode": "retrieval"}
